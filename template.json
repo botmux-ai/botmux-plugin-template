@@ -3,17 +3,19 @@
     "version": "0.1.0",
     "description": "Botmux plugin: {{displayName}}.",
     "type": "module",
+    "packageManager": "bun@1.5.0",
     "keywords": [
       "botmux-plugin"
     ],
     "scripts": {
-      "build": "node ./scripts/build.mjs",
-      "validate": "node ./scripts/validate.mjs",
-      "test": "npm run build && npm run validate",
-      "prepublishOnly": "npm test"
+      "typecheck": "bun check",
+      "build": "bun run scripts/build.ts",
+      "validate": "bun run scripts/validate.ts",
+      "test": "bun run typecheck && bun run build && bun run validate && bun test",
+      "prepublishOnly": "bun run test"
     },
     "devDependencies": {
-      "esbuild": "^0.28.0"
+      "@types/bun": "1.5.0"
     },
     "botmux": {
       "schemaVersion": 1,

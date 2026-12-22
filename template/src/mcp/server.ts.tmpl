@@ -1,16 +1,24 @@
 import { createInterface } from 'node:readline';
 
+interface JsonRpcRequest {
+  id?: string | number | null;
+  method?: string;
+  params?: {
+    protocolVersion?: string;
+  };
+}
+
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-function send(message) {
+function send(message: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
 input.on('line', (line) => {
   if (!line.trim()) return;
-  let request;
+  let request: JsonRpcRequest;
   try {
-    request = JSON.parse(line);
+    request = JSON.parse(line) as JsonRpcRequest;
   } catch {
     send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     return;

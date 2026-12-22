@@ -1,4 +1,22 @@
-export default {
+export interface PluginCommandContext {
+  pluginId: string;
+  args: string[];
+  api: {
+    config: {
+      get(): Record<string, unknown> | undefined;
+      set(key: string, value: unknown): void;
+    };
+  };
+}
+
+export type PluginCommandResult = void | string | number | Promise<void | string | number>;
+
+export interface PluginCommand {
+  description?: string;
+  run(ctx: PluginCommandContext): PluginCommandResult;
+}
+
+const commands: Record<string, PluginCommand> = {
   '{{commandPrefix}}hello': {
     description: 'Print a hello response from {{displayName}}.',
     run(ctx) {
@@ -27,3 +45,4 @@ export default {
   },
 };
 
+export default commands;

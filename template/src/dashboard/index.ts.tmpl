@@ -1,0 +1,13 @@
+export interface DashboardProps {
+  pluginId: string;
+  api: {
+    getServiceStatus(): unknown;
+    startService(): unknown;
+    stopService(): unknown;
+    restartService(): unknown;
+  };
+}
+
+export default function PluginDashboard({ pluginId }: DashboardProps): string {
+  return `{{displayName}} dashboard loaded for ${pluginId}. Service controls are available from the plugin card, and this component can call api.getServiceStatus/startService/stopService/restartService when needed.`;
+}

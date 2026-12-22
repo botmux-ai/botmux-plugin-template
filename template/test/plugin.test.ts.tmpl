@@ -1,0 +1,39 @@
+import { describe, expect, test } from 'bun:test';
+import commands, { type PluginCommandContext } from '../src/cli/index';
+
+function createContext(args: string[] = []): { ctx: PluginCommandContext; config: Record<string, unknown> } {
+  const config: Record<string, unknown> = {};
+  return {
+    config,
+    ctx: {
+      pluginId: '{{pluginId}}',
+      args,
+      api: {
+        config: {
+          get: () => config,
+          set: (key, value) => { config[key] = value; },
+        },
+      },
+    },
+  };
+}
+
+describe('{{displayName}} plugin', () => {
+  test('hello returns the rendered plugin identity and arguments', async () => {
+    const { ctx } = createContext(['from-bun-test']);
+    const result = await commands['{{commandPrefix}}hello']!.run(ctx);
+    expect(JSON.parse(String(result))).toEqual({
+      ok: true,
+      pluginId: '{{pluginId}}',
+      args: ['from-bun-test'],
+    });
+  });
+
+  test('config commands use the host-provided config API', async () => {
+    const { ctx, config } = createContext(['configured-by-bun']);
+    await commands['{{commandPrefix}}set-config']!.run(ctx);
+    expect(config['demo.value']).toBe('configured-by-bun');
+    const result = await commands['{{commandPrefix}}show-config']!.run(ctx);
+    expect(JSON.parse(String(result))).toEqual({ 'demo.value': 'configured-by-bun' });
+  });
+});
