@@ -17,8 +17,11 @@ function readJson(path: string): any {
 }
 
 function assertNoSymlinks(path: string): void {
-  if (!existsSync(path)) return;
-  const stat = lstatSync(path);
+  let stat;
+  try { stat = lstatSync(path); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
   if (stat.isSymbolicLink()) fail(`plugin dist must not contain symlinks: ${path}`);
   if (!stat.isDirectory()) return;
   for (const name of readdirSync(path)) assertNoSymlinks(join(path, name));
@@ -85,7 +88,6 @@ for (const relative of [
   'cli/index.js',
   'cli/commands.json',
   'mcp/index.json',
-  'mcp/server.js',
   'service/index.js',
   'service/server.js',
   'dashboard/index.js',
@@ -99,9 +101,19 @@ assertNoSymlinks(runtimeRoot);
 
 const mcp = readJson(join(runtimeRoot, 'mcp', 'index.json'));
 if (mcp.name !== undefined) fail('dist/mcp/index.json must not declare a name; the plugin id is the MCP identity');
-if (mcp.transport !== 'stdio') fail(`unsupported MCP transport: ${mcp.transport}`);
-if (JSON.stringify(mcp.command) !== JSON.stringify(['bun', './mcp/server.js'])) {
-  fail('template stdio MCP must use ["bun", "./mcp/server.js"]');
+if (mcp.transport === 'streamable-http') {
+  let url: URL;
+  try { url = new URL(mcp.url); } catch { fail('streamable-http MCP config requires a valid url'); }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('streamable-http MCP url must use http or https');
+} else if (mcp.transport === 'stdio') {
+  if (JSON.stringify(mcp.command) !== JSON.stringify(['bun', './mcp/server.js'])) {
+    fail('template stdio MCP must use ["bun", "./mcp/server.js"]');
+  }
+  if (!existsSync(join(runtimeRoot, 'mcp', 'server.js')) || !statSync(join(runtimeRoot, 'mcp', 'server.js')).isFile()) {
+    fail('dist/mcp/server.js is missing; run bun run build');
+  }
+} else {
+  fail(`unsupported MCP transport: ${mcp.transport}`);
 }
 
 const cleanRoot = mkdtempSync(join(tmpdir(), 'botmux-plugin-dist-'));
@@ -119,31 +131,31 @@ try {
   }
   const service = await import(`${pathToFileURL(join(cleanRoot, 'service', 'index.js')).href}?t=${Date.now()}`);
   if (service.default?.pm2?.script !== './service/server.js') fail('standalone service definition is invalid');
-  const dashboard = await import(`${pathToFileURL(join(cleanRoot, 'dashboard', 'index.js')).href}?t=${Date.now()}`);
-  if (typeof dashboard.default !== 'function') fail('standalone dashboard entry is invalid');
 
-  const requests = [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'template-test', version: '1' } } },
-    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-  ];
-  // Only the directory containing the current Bun executable is on PATH. This
-  // exercises the literal descriptor command without relying on a Node runtime.
-  const probe = spawnSync('bun', ['./mcp/server.js'], {
-    cwd: cleanRoot,
-    input: `${requests.map(request => JSON.stringify(request)).join('\n')}\n`,
-    env: { PATH: dirname(process.execPath), HOME: cleanRoot },
-    encoding: 'utf-8',
-    timeout: 5_000,
-  });
-  if (probe.status !== 0) fail(`template MCP initialize probe failed: ${probe.stderr}`);
-  const responses = (probe.stdout ?? '').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
-  if (responses[0]?.id !== 1 || responses[0]?.result?.serverInfo?.name !== pkg.botmux.id
-    || responses[1]?.id !== 2 || !Array.isArray(responses[1]?.result?.tools)) {
-    fail('template MCP server did not return valid initialize and tools/list responses');
+  if (mcp.transport === 'stdio') {
+    const requests = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'template-test', version: '1' } } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    ];
+    // Only the directory containing the current Bun executable is on PATH. This
+    // exercises the literal descriptor command without relying on a Node runtime.
+    const probe = spawnSync('bun', ['./mcp/server.js'], {
+      cwd: cleanRoot,
+      input: `${requests.map(request => JSON.stringify(request)).join('\n')}\n`,
+      env: { PATH: dirname(process.execPath), HOME: cleanRoot },
+      encoding: 'utf-8',
+      timeout: 5_000,
+    });
+    if (probe.status !== 0) fail(`template MCP initialize probe failed: ${probe.stderr}`);
+    const responses = (probe.stdout ?? '').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+    if (responses[0]?.id !== 1 || responses[0]?.result?.serverInfo?.name !== pkg.botmux.id
+      || responses[1]?.id !== 2 || !Array.isArray(responses[1]?.result?.tools)) {
+      fail('template MCP server did not return valid initialize and tools/list responses');
+    }
   }
   await probeService(cleanRoot);
 } finally {
   rmSync(cleanRoot, { recursive: true, force: true });
 }
 
-console.log('generated Bun TypeScript plugin validation passed (standalone dist, MCP stdio, service health)');
+console.log('generated Bun TypeScript plugin validation passed (standalone dist, MCP transport, service health)');

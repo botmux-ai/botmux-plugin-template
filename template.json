@@ -12,7 +12,7 @@
       "build": "bun run scripts/build.ts",
       "validate": "bun run scripts/validate.ts",
       "test": "bun run typecheck && bun run build && bun run validate && bun test",
-      "prepublishOnly": "bun test"
+      "prepublishOnly": "bun run test"
     },
     "devDependencies": {
       "@types/bun": "1.5.0"

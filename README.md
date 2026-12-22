@@ -47,8 +47,15 @@ Supported variables are `pluginId`, `packageName`, `repoName`, `displayName`,
 
 The generator is implemented in Botmux Core. This repository never supplies
 executable generator code, so choosing a template does not grant it an extra
-code-execution phase. Core prefers `bun install` and `bun run test` for this
-template, while retaining the npm fallback for older templates and hosts.
+code-execution phase. Current Core uses Bun to fetch template packages when a
+usable Bun exists and falls back to npm otherwise. After rendering, a template
+whose `packageManager` starts with `bun@` runs `bun install` and `bun run test`;
+legacy Node templates keep `npm install` / `npm test`. A Bun template on a host
+with no usable Bun fails explicitly with `plugin_self_test_bun_unavailable`.
+
+The generated MCP descriptor is `["bun", "./mcp/server.js"]`. Bun-hosted Core
+reuses its current runtime (including standalone support); when Core runs under
+Node, the Gateway host must have `bun` installed and visible on `PATH`.
 
 ## Validate
 
@@ -64,6 +71,9 @@ checks paths, variables, collisions, reserved files and the symlink policy,
 then executes `bun install` and the generated project's complete `bun run test`
 chain. That chain builds and validates an isolated `dist/` copy, probes MCP
 stdio with only Bun on `PATH`, and starts the service for a real health check.
+Additional behavior tests cover clean-state `npm publish --dry-run`, both stdio
+and streamable HTTP validation, non-execution of browser Dashboard code,
+function-handler descriptions, dotted plugin ids, and dist/stamp symlink attacks.
 
 ## Release
 

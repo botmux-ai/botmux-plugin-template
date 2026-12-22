@@ -9,9 +9,11 @@ export interface PluginCommandContext {
   };
 }
 
+export type PluginCommandResult = void | string | number | Promise<void | string | number>;
+
 export interface PluginCommand {
   description?: string;
-  run(ctx: PluginCommandContext): unknown | Promise<unknown>;
+  run(ctx: PluginCommandContext): PluginCommandResult;
 }
 
 const commands: Record<string, PluginCommand> = {

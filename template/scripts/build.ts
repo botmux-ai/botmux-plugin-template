@@ -19,19 +19,36 @@ const stampDirName = 'botmux-build';
 const CODE_EXTENSIONS = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx']);
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-type CommandHandler = ((ctx: unknown) => unknown) | { run(ctx: unknown): unknown; description?: string };
+type CommandHandler = (((ctx: unknown) => unknown) & { description?: string })
+  | { run(ctx: unknown): unknown; description?: string };
+
+function lstatIfExists(path: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
 
 function assertNoSymlinks(path: string): void {
-  if (!existsSync(path)) return;
-  const stat = lstatSync(path);
+  const stat = lstatIfExists(path);
+  if (!stat) return;
   if (stat.isSymbolicLink()) throw new Error(`plugin build does not allow symlinks: ${path}`);
   if (!stat.isDirectory()) return;
   for (const name of readdirSync(path)) assertNoSymlinks(join(path, name));
 }
 
+function assertExistingOutputSafety(): void {
+  // Check the root and the preserved stamp tree before every filesystem mutation.
+  // lstat (not existsSync) also rejects broken symlinks and never follows targets.
+  assertNoSymlinks(outputRoot);
+  assertNoSymlinks(join(outputRoot, stampDirName));
+}
+
 function copyStaticFiles(source: string, target: string): void {
-  if (!existsSync(source)) return;
-  const stat = lstatSync(source);
+  const stat = lstatIfExists(source);
+  if (!stat) return;
   if (stat.isSymbolicLink()) throw new Error(`plugin build does not allow symlinks: ${source}`);
   if (stat.isFile()) {
     if (CODE_EXTENSIONS.has(extname(source))) return;
@@ -121,7 +138,7 @@ async function generateCliCommandIndex(stagingDir: string): Promise<void> {
     if (typeof handler !== 'function' && typeof handler?.run !== 'function') {
       throw new Error(`command handler must be a function or { run() }: ${name}`);
     }
-    const description = typeof handler !== 'function' && typeof handler.description === 'string' && handler.description.trim()
+    const description = typeof handler.description === 'string' && handler.description.trim()
       ? handler.description.trim()
       : undefined;
     return { name, ...(description ? { description } : {}) };
@@ -130,9 +147,11 @@ async function generateCliCommandIndex(stagingDir: string): Promise<void> {
 }
 
 function swapDistAtomically(stagingDir: string): void {
-  mkdirSync(outputRoot, { recursive: true });
+  assertExistingOutputSafety();
+  if (!lstatIfExists(outputRoot)) mkdirSync(outputRoot);
   const backupDir = join(repoRoot, `.dist-previous-${process.pid}-${Date.now()}`);
-  mkdirSync(backupDir, { recursive: true });
+  // Non-recursive creation fails on any pre-existing path, including a symlink.
+  mkdirSync(backupDir);
   const movedOut: string[] = [];
   const movedIn: string[] = [];
   let committed = false;
@@ -148,7 +167,8 @@ function swapDistAtomically(stagingDir: string): void {
       movedIn.push(name);
     }
     const stampDir = join(outputRoot, stampDirName);
-    mkdirSync(stampDir, { recursive: true });
+    assertNoSymlinks(stampDir);
+    if (!lstatIfExists(stampDir)) mkdirSync(stampDir);
     // The stamp is the commit record watched by Botmux --link. It is deliberately
     // written only after every runtime file and generated index is in place.
     writeFileSync(join(stampDir, 'stamp'), `${Date.now()}\n`, 'utf8');
@@ -165,8 +185,9 @@ function swapDistAtomically(stagingDir: string): void {
   }
 }
 
+assertExistingOutputSafety();
 const stagingDir = join(repoRoot, `.dist-next-${process.pid}-${Date.now()}`);
-mkdirSync(stagingDir, { recursive: true });
+mkdirSync(stagingDir);
 try {
   writeJson(join(stagingDir, 'package.json'), { private: true, type: 'module' });
   await Promise.all([

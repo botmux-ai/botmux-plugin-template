@@ -29,7 +29,9 @@ and copies static assets so it can run without the repository's `node_modules/`.
 
 Paths inside `dist/mcp/index.json` are relative to the installed `dist/` root.
 The template emits `["bun", "./mcp/server.js"]`; Botmux resolves the plugin-owned
-script against that root and supports Bun hosts, including its standalone binary.
+script against that root. Bun-hosted Core reuses its current runtime and supports
+standalone binaries. When Core itself runs under Node, `bun` must be installed and
+visible on the Gateway host's `PATH`; the descriptor is not a bundled Bun runtime.
 The MCP identity and service name are derived from the plugin id `{{pluginId}}`.
 
 Each build is staged outside `dist/`, checked for symlinks, and committed with
@@ -70,13 +72,15 @@ enabled in the same machine or Bot scope before this plugin can be enabled.
 
 - Edit typed handlers under `src/cli/`.
 - Configure the single MCP connection under `src/mcp/`.
-- Add plugin-owned skills under `skills/`.
+- Add plugin-owned skills under `skills/`. The starter uses the sanitized
+  `envPrefix` for its public Skill name, so ids such as `dot.plugin` stay valid.
 - Export the Dashboard component from `src/dashboard/index.ts`.
 - Return the service definition from `src/service/index.ts`.
 - Add native `bun:test` tests under `test/`.
 - Run `bun run test` after changing source contributions.
 - Publish from the repository root with `npm publish`; `prepublishOnly` runs the
-  Bun tests and `package.json#files` includes only the self-contained `dist/`.
+  complete `bun run test` build/validation chain and `package.json#files` includes
+  only the self-contained `dist/`.
 
 Botmux does not add namespaces to commands or skills. Authors own their names.
 Runtime worker/daemon hooks are intentionally outside the current template and
