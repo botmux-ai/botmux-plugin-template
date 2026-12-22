@@ -1,8 +1,9 @@
 {
   "name": "@botmux-ai/plugin-template",
   "version": "0.1.0",
-  "description": "Official generation template consumed by botmux plugin init.",
+  "description": "Official Bun 1.5 TypeScript project template consumed by botmux plugin init.",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/botmux-ai/botmux-plugin-template.git"
@@ -12,7 +13,12 @@
     "url": "https://github.com/botmux-ai/botmux-plugin-template/issues"
   },
   "scripts": {
-    "test": "node ./scripts/validate-template.mjs"
+    "typecheck": "bun check",
+    "validate": "bun test ./scripts/validate-template.ts",
+    "test": "bun run typecheck && bun run validate"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
   },
   "files": [
     "template.json",

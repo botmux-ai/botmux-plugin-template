@@ -1,6 +1,17 @@
+export interface ServiceDefinition {
+  mode: 'manual';
+  port: number;
+  pm2: {
+    script: string;
+    env: Record<string, string>;
+    autorestart: boolean;
+  };
+  urls(ctx: { host: string }): { openUrl: string; healthUrl: string };
+}
+
 const port = Number(process.env.{{envPrefix}}_PORT ?? 9360);
 
-export default {
+const definition: ServiceDefinition = {
   mode: 'manual',
   port,
   pm2: {
@@ -18,3 +29,4 @@ export default {
   },
 };
 
+export default definition;

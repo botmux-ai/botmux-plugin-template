@@ -1,6 +1,6 @@
 # botmux-plugin-template
 
-Official data-only project template consumed by `botmux plugin init`.
+Official Bun 1.5 native TypeScript project template consumed by `botmux plugin init`.
 
 Source: https://github.com/botmux-ai/botmux-plugin-template
 
@@ -11,7 +11,20 @@ generated plugin repository.
 
 ```bash
 botmux plugin init agent-chrome
+cd botmux-plugin-agent-chrome
+bun install
+bun run test
 ```
+
+The generated plugin uses Bun throughout its development loop:
+
+- native TypeScript sources executed directly by Bun 1.5.0;
+- `bun check` for strict typechecking;
+- `Bun.build()` for self-contained `target: 'bun'` runtime entries and a
+  `target: 'browser'` Dashboard entry;
+- `bun:test` for unit tests;
+- an atomic `dist/` swap with `dist/botmux-build/stamp` written last;
+- no esbuild, tsx, or Node build dependency.
 
 The repository itself is not a Botmux plugin. It has the same split as a
 Create React App custom template:
@@ -29,27 +42,31 @@ project. Template paths may also contain variables, for example:
 template/skills/{{pluginId}}/SKILL.md.tmpl
 ```
 
-Supported variables are:
+Supported variables are `pluginId`, `packageName`, `repoName`, `displayName`,
+`commandPrefix`, and `envPrefix`.
 
-- `pluginId`
-- `packageName`
-- `repoName`
-- `displayName`
-- `commandPrefix`
-- `envPrefix`
-
-The generator is implemented in Botmux core. This repository never supplies
+The generator is implemented in Botmux Core. This repository never supplies
 executable generator code, so choosing a template does not grant it an extra
-code-execution phase. Botmux installs the generated project's dependencies and
-runs its own `npm test` before `plugin init` publishes the result to the target
-directory, matching the create-app workflow.
+code-execution phase. Core prefers `bun install` and `bun run test` for this
+template, while retaining the npm fallback for older templates and hosts.
 
 ## Validate
 
 ```bash
-npm test
+bun install --frozen-lockfile
+bun run typecheck
+bun run validate
+bun run test
 ```
 
-This checks the data contract, known variables, output collisions, reserved
-paths, and symlink policy. The Botmux core test suite additionally generates a
-real project and verifies that binary files remain byte-identical.
+`scripts/validate-template.ts` runs under `bun:test`. It renders a real plugin,
+checks paths, variables, collisions, reserved files and the symlink policy,
+then executes `bun install` and the generated project's complete `bun run test`
+chain. That chain builds and validates an isolated `dist/` copy, probes MCP
+stdio with only Bun on `PATH`, and starts the service for a real health check.
+
+## Release
+
+Pushing a `v*` tag runs two independent jobs: a GitHub Release containing the
+npm tarball and its SRI SHA-512 file, and npm publication through OIDC Trusted
+Publishing. Both jobs rerun the Bun validation chain before publishing.

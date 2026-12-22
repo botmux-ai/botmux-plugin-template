@@ -15,11 +15,10 @@ const server = createServer((req, res) => {
 
 server.listen(port, '0.0.0.0');
 
-function shutdown() {
+function shutdown(): void {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1000).unref();
 }
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-
