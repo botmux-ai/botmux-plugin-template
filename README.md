@@ -73,7 +73,8 @@ chain. That chain builds and validates an isolated `dist/` copy, probes MCP
 stdio with only Bun on `PATH`, and starts the service for a real health check.
 Additional behavior tests cover clean-state `npm publish --dry-run`, both stdio
 and streamable HTTP validation, non-execution of browser Dashboard code,
-function-handler descriptions, dotted plugin ids, and dist/stamp symlink attacks.
+function-handler descriptions, hyphen/underscore Skill-name uniqueness, and
+dist/stamp symlink and hardlink attacks.
 
 ## Release
 

@@ -72,8 +72,9 @@ enabled in the same machine or Bot scope before this plugin can be enabled.
 
 - Edit typed handlers under `src/cli/`.
 - Configure the single MCP connection under `src/mcp/`.
-- Add plugin-owned skills under `skills/`. The starter uses the sanitized
-  `envPrefix` for its public Skill name, so ids such as `dot.plugin` stay valid.
+- Add plugin-owned skills under `skills/`. The starter's public Skill name is
+  `{{pluginId}}-skill`, keeping hyphenated and underscored ids distinct. Dotted
+  plugin ids need a separate Core/template sanitization follow-up.
 - Export the Dashboard component from `src/dashboard/index.ts`.
 - Return the service definition from `src/service/index.ts`.
 - Add native `bun:test` tests under `test/`.

@@ -169,10 +169,18 @@ function swapDistAtomically(stagingDir: string): void {
     const stampDir = join(outputRoot, stampDirName);
     assertNoSymlinks(stampDir);
     if (!lstatIfExists(stampDir)) mkdirSync(stampDir);
-    // The stamp is the commit record watched by Botmux --link. It is deliberately
-    // written only after every runtime file and generated index is in place.
-    writeFileSync(join(stampDir, 'stamp'), `${Date.now()}\n`, 'utf8');
-    committed = true;
+    // Commit by renaming a fresh same-directory inode. Besides making the stamp
+    // replacement atomic, rename severs any pre-existing stamp hardlink instead
+    // of truncating and overwriting an external inode.
+    const stampPath = join(stampDir, 'stamp');
+    const stampTemp = join(stampDir, `.stamp-${process.pid}-${Date.now()}.tmp`);
+    try {
+      writeFileSync(stampTemp, `${Date.now()}\n`, { encoding: 'utf8', flag: 'wx' });
+      renameSync(stampTemp, stampPath);
+      committed = true;
+    } finally {
+      rmSync(stampTemp, { force: true });
+    }
   } finally {
     if (!committed) {
       for (const name of movedIn) rmSync(join(outputRoot, name), { recursive: true, force: true });

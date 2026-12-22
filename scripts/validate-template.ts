@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -140,6 +141,13 @@ function runBun(args: string[]): string {
   return `${result.stdout}${result.stderr}`;
 }
 
+function ensureBuilt(): void {
+  // Each filesystem attack test owns its starting state; none relies on an
+  // earlier test having successfully produced dist/.
+  runBun(['install']);
+  runBun(['run', 'build']);
+}
+
 function expectBuildFailure(): void {
   const result = runCommand(process.execPath, ['run', 'build']);
   expect(result.status, `${result.stdout}${result.stderr}`).not.toBe(0);
@@ -201,17 +209,16 @@ describe('official Bun 1.5 TypeScript template', () => {
     }
   });
 
-  test('uses a valid unique skill name even for dotted plugin ids', () => {
+  test('keeps hyphenated and underscored plugin Skill names valid and distinct', () => {
     const skillTemplate = readFileSync(join(templateDir, 'skills', '{{pluginId}}', 'SKILL.md.tmpl'), 'utf-8');
-    const rendered = render(skillTemplate, 'dot-plugin-skill-test', {
-      ...variables,
-      pluginId: 'dot.plugin',
-      envPrefix: 'BOTMUX_PLUGIN_DOT_PLUGIN',
+    const names = ['dot-plugin', 'dot_plugin'].map(pluginId => {
+      const rendered = render(skillTemplate, `skill-test:${pluginId}`, { ...variables, pluginId });
+      return rendered.split(/\r?\n/).find(line => line.startsWith('name: '))?.slice('name: '.length);
     });
-    const name = rendered.split(/\r?\n/).find(line => line.startsWith('name: '));
-    expect(name).toBe('name: BOTMUX_PLUGIN_DOT_PLUGIN_SKILL');
-    expect(name).not.toContain('dot.plugin');
-    expect(name).toMatch(/^name: [a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$/);
+    expect(names).toEqual(['dot-plugin-skill', 'dot_plugin-skill']);
+    expect(new Set(names).size).toBe(2);
+    // Exact public contract enforced by Core isValidSkillName().
+    for (const name of names) expect(name).toMatch(/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$/);
   });
 
   test('rendered plugin passes bun install and its complete native test chain', () => {
@@ -264,6 +271,7 @@ describe('official Bun 1.5 TypeScript template', () => {
   }, 180_000);
 
   test('rejects dist as a symlink without modifying its external target', () => {
+    ensureBuilt();
     const dist = join(generated, 'dist');
     const saved = join(sandbox, 'saved-dist-root');
     const external = makeExternalSentinel();
@@ -281,6 +289,7 @@ describe('official Bun 1.5 TypeScript template', () => {
   }, 180_000);
 
   test('rejects botmux-build as a symlink without modifying its external target', () => {
+    ensureBuilt();
     const stamp = join(generated, 'dist', 'botmux-build');
     const saved = join(sandbox, 'saved-stamp-root');
     const external = makeExternalSentinel();
@@ -293,6 +302,97 @@ describe('official Bun 1.5 TypeScript template', () => {
     } finally {
       unlinkSync(stamp);
       renameSync(saved, stamp);
+      rmSync(external.root, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  test('atomically replaces a hardlinked stamp without overwriting the external inode', () => {
+    ensureBuilt();
+    const stampDir = join(generated, 'dist', 'botmux-build');
+    const stampPath = join(stampDir, 'stamp');
+    const previousStamp = readFileSync(stampPath, 'utf-8');
+    const external = makeExternalSentinel();
+    rmSync(stampPath);
+    linkSync(external.file, stampPath);
+    expect(statSync(stampPath).ino).toBe(statSync(external.file).ino);
+    try {
+      runBun(['run', 'build']);
+      expect(readFileSync(external.file, 'utf-8')).toBe(external.content);
+      expect(readFileSync(stampPath, 'utf-8')).not.toBe(external.content);
+      expect(statSync(stampPath).ino).not.toBe(statSync(external.file).ino);
+      expect(readdirSync(stampDir)).toEqual(['stamp']);
+    } finally {
+      if (existsSync(stampPath) && existsSync(external.file)
+        && statSync(stampPath).ino === statSync(external.file).ino) {
+        unlinkSync(stampPath);
+        writeFileSync(stampPath, previousStamp);
+      }
+      rmSync(external.root, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  test('rejects a dist symlink introduced after the initial output check', async () => {
+    ensureBuilt();
+    const buildScript = join(generated, 'scripts', 'build.ts');
+    const originalBuild = readFileSync(buildScript, 'utf-8');
+    const ready = join(sandbox, 'late-swap-ready');
+    const proceed = join(sandbox, 'late-swap-continue');
+    const instrumented = originalBuild.replace(
+      '  swapDistAtomically(stagingDir);',
+      `  writeFileSync(${JSON.stringify(ready)}, 'ready');\n  for (let attempt = 0; attempt < 2000 && !existsSync(${JSON.stringify(proceed)}); attempt++) await Bun.sleep(5);\n  swapDistAtomically(stagingDir);`,
+    );
+    expect(instrumented).not.toBe(originalBuild);
+    const dist = join(generated, 'dist');
+    const saved = join(sandbox, 'saved-late-swap-dist');
+    const external = makeExternalSentinel();
+    let swapped = false;
+    writeFileSync(buildScript, instrumented);
+    const child = spawn(process.execPath, ['run', 'build'], {
+      cwd: generated,
+      env: { ...process.env, NO_COLOR: '1', npm_config_registry: 'https://registry.npmjs.org/' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', chunk => { output += String(chunk); });
+    child.stderr.on('data', chunk => { output += String(chunk); });
+    try {
+      let reachedSwap = false;
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        if (existsSync(ready)) { reachedSwap = true; break; }
+        if (child.exitCode !== null) break;
+        await Bun.sleep(10);
+      }
+      if (!reachedSwap) fail(`instrumented build did not reach swap: ${output}`);
+      renameSync(dist, saved);
+      symlinkSync(external.root, dist, 'dir');
+      swapped = true;
+      const exitResult = new Promise<number | null>((resolveExit, reject) => {
+        const timeout = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error(`late-swap build timed out: ${output}`));
+        }, 15_000);
+        child.once('error', error => { clearTimeout(timeout); reject(error); });
+        child.once('exit', code => { clearTimeout(timeout); resolveExit(code); });
+      });
+      writeFileSync(proceed, 'continue');
+      const status = await exitResult;
+      expect(status, output).not.toBe(0);
+      expect(output).toContain('plugin build does not allow symlinks');
+      expect(readFileSync(external.file, 'utf-8')).toBe(external.content);
+      expect(readdirSync(external.root)).toEqual(['sentinel.txt']);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        if (!existsSync(proceed)) writeFileSync(proceed, 'continue');
+        child.kill('SIGKILL');
+        await new Promise<void>(resolveExit => child.once('exit', () => resolveExit()));
+      }
+      writeFileSync(buildScript, originalBuild);
+      if (swapped) {
+        unlinkSync(dist);
+        renameSync(saved, dist);
+      }
+      rmSync(ready, { force: true });
+      rmSync(proceed, { force: true });
       rmSync(external.root, { recursive: true, force: true });
     }
   }, 180_000);
